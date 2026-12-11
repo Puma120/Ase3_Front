@@ -10,6 +10,8 @@ import {
 import { logError, logEvent } from "../diag/log";
 import { cleanModelText } from "../llm/cleanText";
 import { releaseEmbedder } from "../llm/embedder";
+import { isCycleEnabled } from "../cycle/prefs";
+import { CYCLE_TOOL_SPECS } from "../cycle/tools";
 import { startTurnTrace } from "../diag/langsmith";
 import type { TurnTrace } from "../diag/langsmith";
 import { cloudChat } from "../llm/cloudLlm";
@@ -237,7 +239,7 @@ async function runTurnInner(opts: TurnOptions, trace: TurnTrace): Promise<AgentR
     const thinkStep = begin(round === 0 ? "Entendiendo tu mensaje" : "Preparando la respuesta");
     const llmStart = Date.now();
     const res = await chat(messages, {
-      tools: withTools ? TOOL_SPECS : undefined,
+      tools: withTools ? (isCycleEnabled() ? [...TOOL_SPECS, ...CYCLE_TOOL_SPECS] : TOOL_SPECS) : undefined,
       temperature: memory.params.llm_temperature,
       maxTokens: MAX_REPLY_TOKENS,
       onToken: opts.onPartial

@@ -48,7 +48,9 @@ export type ToolName =
   | "save_sleep_schedule"
   | "finish_onboarding"
   | "list_reminders"
-  | "ask_user";
+  | "ask_user"
+  | "log_period"
+  | "get_cycle_info";
 
 export const TOOL_SPECS: readonly ToolSpec[] = [
   {

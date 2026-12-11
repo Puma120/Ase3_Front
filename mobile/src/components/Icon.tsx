@@ -85,6 +85,8 @@ const ICONS = {
   refresh: [poly("23 4 23 10 17 10"), p("M20.5 15a9 9 0 1 1-2.1-9.4L23 10")],
   chevronDown: [poly("6 9 12 15 18 9")],
   chevronUp: [poly("18 15 12 9 6 15")],
+  chevronLeft: [poly("15 18 9 12 15 6")],
+  chevronRight: [poly("9 18 15 12 9 6")],
   play: [poly("6 4 20 12 6 20 6 4")],
   zap: [poly("13 2 3 14 12 14 11 22 21 10 12 10 13 2")],
   undo: [poly("9 14 4 9 9 4"), p("M20 20v-7a4 4 0 0 0-4-4H4")],

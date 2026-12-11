@@ -10,6 +10,7 @@ import {
   tasksRepo,
 } from "../db";
 import type { LocalEvent } from "../db";
+import { getCycleInfoTool, logPeriodTool } from "../cycle/tools";
 import { findFreeSlots, listEventsExpanded } from "../services/calendar";
 import { normalizeToolArgs } from "./normalize";
 import { formatLocalWhen, staleStart } from "./pure";
@@ -31,6 +32,7 @@ export const WRITE_TOOLS = new Set([
   "save_routine_fact",
   "save_sleep_schedule",
   "finish_onboarding",
+  "log_period",
 ]);
 
 /** Tools whose result contains text written by third parties. */
@@ -424,6 +426,8 @@ export async function runTool(name: string, args: Args, ctx: ToolContext = {}): 
       case "save_routine_fact": return await saveFactTool(args);
       case "save_sleep_schedule": return await saveScheduleTool(args, ctx.timezone);
       case "finish_onboarding": return await finishOnboardingTool();
+      case "log_period": return await logPeriodTool(args);
+      case "get_cycle_info": return await getCycleInfoTool();
       default:
         if (GOOGLE_TOOLS.includes(name)) {
           const handler = googleHandlers.get(name);

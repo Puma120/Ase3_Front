@@ -311,7 +311,10 @@ const cloudScript = [
   gem([{ text: "Listo, te aviso en 15 minutos." }]),
 ];
 setCloudFetch(async (url, init) => {
-  cloudRequests.push(JSON.parse(init.body));
+  const body = JSON.parse(init.body);
+  // Background summary compaction must not consume the scripted turn answers.
+  if (String(body.systemInstruction?.parts?.[0]?.text).startsWith("Mantienes la memoria")) return gem([{ text: "Resumen" }]);
+  cloudRequests.push(body);
   return cloudScript.shift();
 });
 const cloudSteps = [];

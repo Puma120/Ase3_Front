@@ -59,6 +59,12 @@
         }
       ],
       "expo-font",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Leemos tu calendario para mostrar todos tus eventos en la app."
+        }
+      ],
       "./plugins/withBubbles",
       "expo-background-task"
     ],

@@ -33,7 +33,9 @@ import {
   setPushBubble,
   setPushSound,
   teardownPush,
+  refreshProactive,
 } from "../native/push";
+import { isCycleEnabled, setCycleEnabled } from "../local/cycle/prefs";
 import { releaseAgent, warmUpAgent } from "../local/agent/agent";
 import { buildReport } from "../local/diag/report";
 import { isCloudConfigured } from "../local/llm/cloudLlm";
@@ -131,6 +133,7 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
   const [provider, setProvider] = useState<LlmProvider>(() => getLlmProvider());
   const [langsmith, setLangsmith] = useState<boolean>(() => getLangsmithPref());
   const [showBench, setShowBench] = useState(false);
+  const [cycle, setCycle] = useState(isCycleEnabled);
   const titleTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
   function handleTitleTap() {
@@ -618,6 +621,19 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
           <SaveError state={workSave.state} />
         </Card>
       )}
+
+      <Card title="Seguimiento de ciclo" icon="moon">
+        {switchRow(
+          "Llevar mi ciclo menstrual",
+          "Registra tu periodo en Calendario o diciéndolo en el chat. Se guarda en tu teléfono; si usas Nube, lo que escribas en el chat sí se envía a Google. Mientras esté activo no se mandan trazas a LangSmith.",
+          cycle,
+          (on) => {
+            setCycleEnabled(on);
+            setCycle(on);
+            void refreshProactive();
+          },
+        )}
+      </Card>
 
       <Card title="Modo aprendizaje de rutinas" icon="calendar">
         <MutedText>

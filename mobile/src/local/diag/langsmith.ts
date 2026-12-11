@@ -2,6 +2,7 @@
 // Settings, each agent turn is sent to LangSmith with its prompts, tool calls and results, so misbehaviour
 // can be debugged. That includes personal data, hence the opt-in. Best-effort: never throws, never blocks.
 
+import { isCycleEnabled } from "../cycle/prefs";
 import * as Crypto from "expo-crypto";
 
 import { getItem, setItem } from "../../services/localStore";
@@ -76,7 +77,8 @@ export interface TurnTrace {
 const NOOP: TurnTrace = { llm() {}, tools() {}, finish() {}, fail() {} };
 
 export function startTurnTrace(info: { message: string; provider: "local" | "cloud"; onboarding: boolean }): TurnTrace {
-  if (!isLangsmithEnabled()) return NOOP;
+  // Cycle tracking holds health data: nothing is traced while it is on.
+  if (!isLangsmithEnabled() || isCycleEnabled()) return NOOP;
   const start = Date.now();
   const spans: TraceSpan[] = [];
   let done = false;

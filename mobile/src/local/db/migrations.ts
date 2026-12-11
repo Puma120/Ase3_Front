@@ -1,6 +1,7 @@
 import type { DB } from "@op-engineering/op-sqlite";
 
 import {
+  CYCLE_SCHEMA_STATEMENTS,
   FTS5_SCHEMA_STATEMENTS,
   INITIAL_SCHEMA_STATEMENTS,
   SCHEMA_MIGRATIONS_TABLE_SQL,
@@ -19,6 +20,15 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "initial_local_schema",
     up: async (tx) => {
       for (const sql of INITIAL_SCHEMA_STATEMENTS) {
+        await tx.execute(sql);
+      }
+    },
+  },
+  {
+    version: 2,
+    name: "cycle_periods",
+    up: async (tx) => {
+      for (const sql of CYCLE_SCHEMA_STATEMENTS) {
         await tx.execute(sql);
       }
     },

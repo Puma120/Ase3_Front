@@ -12,15 +12,17 @@ import { offerBatteryOnce, offerPushOnce, resumePush } from "../native/push";
 import { getItem, setItem } from "../services/localStore";
 import { getOnboarding, skipOnboarding } from "../services/chatApi";
 import { heartbeat } from "../services/proactiveApi";
+import { CalendarScreen } from "./CalendarScreen";
 import { ChatScreen, OutgoingMessage } from "./ChatScreen";
 import { HomeDashboard } from "./HomeDashboard";
 import { SettingsScreen } from "./SettingsScreen";
 
-type Tab = "home" | "chat" | "settings";
+type Tab = "home" | "chat" | "calendar" | "settings";
 
 const TABS: { key: Tab; label: string; icon: IconName; hash: string; title: string }[] = [
   { key: "home", label: "Inicio", icon: "home", hash: "#inicio", title: "Inicio" },
   { key: "chat", label: "Chat", icon: "chat", hash: "#chat", title: "Chat" },
+  { key: "calendar", label: "Calendario", icon: "calendar", hash: "#calendario", title: "Calendario" },
   { key: "settings", label: "Ajustes", icon: "settings", hash: "#ajustes", title: "Ajustes" },
 ];
 
@@ -168,7 +170,7 @@ export function HomeScreen() {
       </View>
     );
 
-  // Las tres pantallas quedan montadas y solo se ocultan: al cambiar de
+  // Las pantallas quedan montadas y solo se ocultan: al cambiar de
   // pestana no se pierde la conversacion, el borrador ni el scroll.
   return (
     <View style={styles.flex}>
@@ -182,6 +184,9 @@ export function HomeScreen() {
         </View>
         <View style={[styles.content, styles.padded, tab !== "chat" && styles.hidden]}>
           <ChatScreen active={tab === "chat"} outgoing={outgoing} />
+        </View>
+        <View style={[styles.content, styles.padded, tab !== "calendar" && styles.hidden]}>
+          <CalendarScreen active={tab === "calendar"} />
         </View>
         <View style={[styles.content, styles.padded, tab !== "settings" && styles.hidden]}>
           <SettingsScreen active={tab === "settings"} onStartOnboarding={() => setOnboarding(true)} />

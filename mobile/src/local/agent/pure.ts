@@ -334,6 +334,8 @@ const STEP_LABELS: Record<string, string> = {
   search_places: "Buscando lugares",
   read_recent_emails: "Leyendo tus correos",
   ask_user: "Preparando una pregunta",
+  log_period: "Guardando tu periodo",
+  get_cycle_info: "Revisando tu ciclo",
 };
 
 export function stepLabel(tool: string): string {

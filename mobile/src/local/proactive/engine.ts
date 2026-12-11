@@ -3,6 +3,9 @@
 // (src/native/push.native.ts) provides the Notifier and calls evaluateNow / sync.
 //
 // Wall-clock decisions (quiet hours, briefing, "today") use the device's local time zone.
+import { isCycleEnabled } from "../cycle/prefs";
+import { addDays, dateKey, summarizeCycle, upcomingPhases } from "../cycle/pure";
+import { cycleRepo } from "../db";
 import { eventsRepo, notificationsRepo, remindersRepo, settingsRepo, tasksRepo } from "../db";
 import type { ScheduledTask, UserSettings } from "../db";
 import { logError, logEvent } from "../diag/log";
@@ -246,6 +249,38 @@ async function sync(now: Date): Promise<number> {
     });
     await remindersRepo.setLocalNotificationId(r.id, id);
     if (id) count += 1;
+  }
+  // Cycle heads-up, two days early. The text stays vague because it shows on the lock screen.
+  if (isCycleEnabled()) {
+    const cycle = summarizeCycle(await cycleRepo.listPeriods(), dateKey(now));
+    if (cycle) {
+      const [y, m, d] = addDays(cycle.next_start, -2).split("-").map(Number);
+      const fireAt = new Date(y, m - 1, d, settings.work_start_hour);
+      if (fireAt.getTime() > now.getTime()) {
+        const id = await notifier.schedule({
+          id: `cycle:${cycle.next_start}`,
+          title: "Oportuno",
+          body: "Tienes un aviso personal para estos días.",
+          fireAt,
+          data: {},
+          sound,
+        });
+        if (id) count += 1;
+      }
+      // Same discretion when a new phase starts.
+      for (const phase of upcomingPhases(cycle, dateKey(now)).filter((p) => p.key !== "menstrual").slice(0, 3)) {
+        const [py, pm, pd] = phase.start.split("-").map(Number);
+        const id = await notifier.schedule({
+          id: `cycle-phase:${phase.start}`,
+          title: "Oportuno",
+          body: "Hoy empieza una nueva etapa. Ábreme para verla.",
+          fireAt: new Date(py, pm - 1, pd, settings.work_start_hour),
+          data: {},
+          sound,
+        });
+        if (id) count += 1;
+      }
+    }
   }
   if (!settings.proactive_suggestions_enabled) return count;
 

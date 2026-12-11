@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 `;
 
+export const CYCLE_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS cycle_periods (
+    start_date TEXT PRIMARY KEY,
+    length_days INTEGER,
+    created_at TEXT NOT NULL
+  );`,
+];
+
 export const INITIAL_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS user_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
