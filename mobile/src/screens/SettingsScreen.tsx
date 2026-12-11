@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, ScrollView, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Share, Switch, Text, View } from "react-native";
 
 import { headingLevel } from "../components/a11y";
 import { Button } from "../components/Button";
@@ -34,11 +34,16 @@ import {
   setPushSound,
   teardownPush,
 } from "../native/push";
+import { releaseAgent, warmUpAgent } from "../local/agent/agent";
+import { buildReport } from "../local/diag/report";
+import { isCloudConfigured } from "../local/llm/cloudLlm";
+import { getLangsmithPref, langsmithConfigured, setLangsmithPref } from "../local/diag/langsmith";
+import { getLlmProvider, setLlmProvider } from "../local/llm/provider";
+import type { LlmProvider } from "../local/llm/provider";
+import { connectGoogle, disconnectGoogle, syncCalendarFromGoogle } from "../local/google";
+import { collectAppInfo } from "../native/diagInfo";
 import { AgentParams, getAgentParams, updateAgentParams } from "../services/agentApi";
-import { ApiError } from "../services/apiClient";
 import { getMe } from "../services/authApi";
-import { clearToken, setToken } from "../services/authStore";
-import { startGoogleLogin } from "../services/googleAuth";
 import { setLoggedIn } from "../services/session";
 import {
   getGoogleStatus,
@@ -50,6 +55,7 @@ import { useResource } from "../services/useResource";
 import { setPreferences, TextSizePref, ThemePref, usePreferences } from "../theme/preferences";
 import { contentMaxWidth, minTouchTarget, spacing } from "../theme/tokens";
 import { useStyles, useTheme } from "../theme/useTheme";
+import { BenchScreen } from "./BenchScreen";
 
 const hourLabel = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
 
@@ -121,6 +127,22 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
   const [pushBubble, setPushBubbleState] = useState(() => getPushPrefs().bubble);
   const [locationOn, setLocationOn] = useState(isLocationEnabled);
   const [chatLocationOn, setChatLocationOn] = useState(isChatLocationEnabled);
+  const [benchUnlocked, setBenchUnlocked] = useState(false);
+  const [provider, setProvider] = useState<LlmProvider>(() => getLlmProvider());
+  const [langsmith, setLangsmith] = useState<boolean>(() => getLangsmithPref());
+  const [showBench, setShowBench] = useState(false);
+  const titleTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
+
+  function handleTitleTap() {
+    const now = Date.now();
+    const nextCount = now - titleTapRef.current.lastAt < 2000 ? titleTapRef.current.count + 1 : 1;
+    titleTapRef.current = { count: nextCount, lastAt: now };
+    if (nextCount >= 7) {
+      titleTapRef.current = { count: 0, lastAt: 0 };
+      setBenchUnlocked(true);
+      setShowBench(true);
+    }
+  }
 
   useEffect(() => {
     if (settings.data) setTimezone(settings.data.timezone);
@@ -152,10 +174,7 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
           throw err;
         }
       },
-      (err) =>
-        err instanceof ApiError && err.status === 422
-          ? "Esa zona horaria no existe. Escríbela como en el ejemplo."
-          : SAVE_ERROR,
+      () => SAVE_ERROR,
     );
   }
 
@@ -242,12 +261,12 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
     setGoogleError("");
     setGoogleBusy(true);
     try {
-      // En web la pagina navega a Google y vuelve con el token nuevo en el
-      // hash; en nativo devuelve el token (o null si el usuario cancelo).
-      const token = await startGoogleLogin();
-      if (token) {
-        setToken(token);
+      const res = await connectGoogle();
+      if (res.ok) {
+        await syncCalendarFromGoogle();
         google.reload();
+      } else {
+        setGoogleError(res.error ?? "No se pudo conectar con Google. Inténtalo otra vez.");
       }
     } catch {
       setGoogleError("No se pudo conectar con Google. Inténtalo otra vez.");
@@ -256,10 +275,39 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
     }
   }
 
+  async function handleDisconnectGoogle() {
+    setGoogleError("");
+    setGoogleBusy(true);
+    try {
+      await disconnectGoogle();
+      google.reload();
+    } catch {
+      setGoogleError("No se pudo desconectar Google. Inténtalo otra vez.");
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
+
+  // Shares a privacy-safe diagnostic report (counts, versions, timings; never message text).
+  async function handleExportLog() {
+    try {
+      const report = await buildReport(await collectAppInfo());
+      await Share.share({ title: "Registro de Oportuno", message: report });
+    } catch {
+      // the user dismissed the share sheet or the report failed: nothing to do
+    }
+  }
+
+  // Local frees nothing; Cloud frees the on-device model (~1.4 GB); back to Local preloads it again.
+  function handleProvider(next: LlmProvider) {
+    setLlmProvider(next);
+    setProvider(next);
+    if (next === "cloud") void releaseAgent();
+    else void warmUpAgent();
+  }
+
   async function handleLogout() {
-    // El DELETE del token FCM necesita la sesion: va antes de borrar el JWT.
     await Promise.allSettled([teardownPush(), stopLocationTracking()]);
-    clearToken();
     setLoggedIn(false);
   }
 
@@ -302,9 +350,11 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-      <Text accessibilityRole="header" {...headingLevel(1)} style={styles.title}>
-        Ajustes
-      </Text>
+      <Pressable onPress={handleTitleTap} accessibilityRole="header">
+        <Text {...headingLevel(1)} style={styles.title}>
+          Ajustes
+        </Text>
+      </Pressable>
 
       {!!settings.error && (
         <>
@@ -314,6 +364,36 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
           <Button variant="secondary" icon="refresh" label="Reintentar" onPress={settings.reload} />
         </>
       )}
+
+      <Card title="Cerebro del asistente" icon="sparkles">
+        <SegmentedControl<LlmProvider>
+          label="¿Quién responde?"
+          hint={
+            provider === "cloud"
+              ? "Nube: responde Gemini, más rápido y preciso. Tus mensajes y los datos que consulte (agenda, correos) se envían a Google mientras uses este modo. Calendario, tareas y recordatorios siguen guardándose en tu teléfono."
+              : "Local: responde el modelo dentro de tu teléfono. Nada sale del teléfono, pero es más lento y se equivoca más."
+          }
+          options={[
+            { value: "local", label: "Local" },
+            { value: "cloud", label: "Nube" },
+          ]}
+          value={provider}
+          onChange={handleProvider}
+        />
+        {provider === "cloud" && !isCloudConfigured() && (
+          <MutedText>Esta versión no trae la clave de la nube: vuelve a Local.</MutedText>
+        )}
+        {langsmithConfigured() &&
+          switchRow(
+            "Enviar trazas a LangSmith",
+            "Solo para depurar: envía cada conversación completa (mensajes, herramientas y resultados) al proyecto ASE3| de LangSmith. Déjalo apagado en uso normal.",
+            langsmith,
+            (on) => {
+              setLangsmithPref(on);
+              setLangsmith(on);
+            },
+          )}
+      </Card>
 
       <Card title="Perfil y Google" icon="user" storageKey="settings_profile">
         <View style={styles.identity}>
@@ -348,6 +428,15 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
           onPress={handleGoogle}
           loading={googleBusy}
         />
+        {connected && (
+          <Button
+            variant="secondary"
+            icon="logout"
+            label="Desconectar Google"
+            onPress={handleDisconnectGoogle}
+            disabled={googleBusy}
+          />
+        )}
         {!!googleError && (
           <Text accessibilityRole="alert" style={styles.error}>
             {googleError}
@@ -627,7 +716,22 @@ export function SettingsScreen({ active, onStartOnboarding }: { active: boolean;
         </Card>
       )}
 
+      {(__DEV__ || benchUnlocked) && (
+        <Button
+          variant="secondary"
+          icon="zap"
+          label="Benchmark LLM local (dev)"
+          onPress={() => setShowBench(true)}
+        />
+      )}
+
+      <Button variant="secondary" icon="send" label="Exportar registro" onPress={handleExportLog} />
+
       <Button variant="secondary" icon="logout" label="Cerrar sesión" onPress={handleLogout} />
+
+      <Modal visible={showBench} animationType="slide" onRequestClose={() => setShowBench(false)}>
+        <BenchScreen onClose={() => setShowBench(false)} />
+      </Modal>
     </ScrollView>
   );
 }

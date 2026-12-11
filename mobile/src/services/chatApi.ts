@@ -1,11 +1,14 @@
-// Llamada al endpoint conversacional principal (back/agent_service via el
-// gateway, /agent/chat). Contrato espejado de
-// back/agent_service/app/schemas/chat.py.
+// Chat services backed by local SQLite and the on-device agent.
 
-import { Platform } from "react-native";
-
+import { runAgentTurn } from "../local/agent/agent";
+import type { AgentChoice, AgentStep } from "../local/agent/pure";
+import { chatMessagesRepo, profileRepo } from "../local/db";
 import { getChatLocation } from "../native/location";
-import { apiFetch } from "./apiClient";
+import { refreshProactive } from "../native/push";
+import type { CalendarSyncStatus, OnboardingStatus } from "../local/db";
+
+export { ModelNotReadyError } from "../local/agent/agent";
+export type { AgentChoice, AgentStep, CalendarSyncStatus, OnboardingStatus };
 
 export interface DeviceCommand {
   command: string;
@@ -15,13 +18,13 @@ export interface DeviceCommand {
 export interface ChatReply {
   response: string;
   device_commands: DeviceCommand[];
-  /** El agente cerro la configuracion inicial de la rutina en este turno. */
+  /** The agent closed the initial routine setup in this turn. */
   onboarding_done?: boolean;
+  /** Tap-able answers when the agent asked a clarifying question. */
+  choices?: AgentChoice[];
 }
 
-// Zona IANA del dispositivo (ej. America/Mexico_City). El agente la usa para
-// interpretar "a las 6" en la hora real del usuario, aunque viaje o cambie
-// la zona del telefono sin tocar Ajustes.
+// Device timezone (IANA): the agent reads "a las 6" in the user's real zone even when they travel.
 function deviceTimezone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
@@ -30,42 +33,43 @@ function deviceTimezone(): string | undefined {
   }
 }
 
-export async function sendMessage(message: string, onboarding = false): Promise<ChatReply> {
+/** `onPartial` receives the streamed text of the final answer. */
+export async function sendMessage(
+  message: string,
+  onboarding = false,
+  onPartial?: (text: string) => void,
+  onStatus?: (steps: AgentStep[]) => void,
+): Promise<ChatReply> {
   const where = await getChatLocation();
-  return apiFetch<ChatReply>("/agent/chat", {
-    method: "POST",
-    body: JSON.stringify({ message, timezone: deviceTimezone(), lat: where?.lat, lng: where?.lng, onboarding, client: Platform.OS }),
-  });
+  const reply = await runAgentTurn({ message, onboarding, timezone: deviceTimezone(), location: where, onPartial, onStatus });
+  void refreshProactive(); // new reminders/events/tasks must get their scheduled alerts
+  return reply;
 }
 
-// Configuracion inicial de la rutina (back/agent_service /agent/onboarding).
-export type OnboardingStatus = "pending" | "done" | "skipped";
+export const getOnboarding = (): Promise<OnboardingStatus> => profileRepo.getOnboarding();
 
-export const getOnboarding = () =>
-  apiFetch<{ status: OnboardingStatus }>("/agent/onboarding").then((r) => r.status);
+export async function skipOnboarding(): Promise<{ status: OnboardingStatus }> {
+  await profileRepo.setOnboarding("skipped");
+  return { status: "skipped" };
+}
 
-export const skipOnboarding = () => apiFetch<{ status: OnboardingStatus }>("/agent/onboarding/skip", { method: "POST" });
+export const getCalendarSync = (): Promise<CalendarSyncStatus> => profileRepo.getCalendarSync();
 
-// Agendar en el calendario la rutina que el agente ya guardo (/agent/calendar-sync).
-export type CalendarSyncStatus = "none" | "pending" | "done" | "skipped";
+export async function skipCalendarSync(): Promise<{ status: CalendarSyncStatus }> {
+  await profileRepo.setCalendarSync("skipped");
+  return { status: "skipped" };
+}
 
-export const getCalendarSync = () =>
-  apiFetch<{ status: CalendarSyncStatus }>("/agent/calendar-sync").then((r) => r.status);
-
-export const skipCalendarSync = () =>
-  apiFetch<{ status: CalendarSyncStatus }>("/agent/calendar-sync/skip", { method: "POST" });
-
-/** Pide al agente agendar la rutina guardada hasta `until` (YYYY-MM-DD). */
-export const syncRoutine = (until: string) =>
-  apiFetch<ChatReply>("/agent/chat", {
-    method: "POST",
-    body: JSON.stringify({
-      message: `Agenda mi rutina en mi calendario hasta el ${until}.`,
-      timezone: deviceTimezone(),
-      calendar_sync_until: until,
-      client: Platform.OS,
-    }),
+/** Asks the agent to schedule the saved routine until `until` (YYYY-MM-DD). */
+export async function syncRoutine(until: string): Promise<ChatReply> {
+  const reply = await runAgentTurn({
+    message: `Agenda mi rutina en mi calendario hasta el ${until}.`,
+    timezone: deviceTimezone(),
+    calendarSyncUntil: until,
   });
+  void refreshProactive();
+  return reply;
+}
 
 export interface HistoryMessage {
   role: "user" | "assistant";
@@ -73,8 +77,7 @@ export interface HistoryMessage {
   created_at: string;
 }
 
-// Ultimos mensajes de la conversacion (back/agent_service guarda el
-// historial): al volver a la app el usuario ve en que iba.
-export function getHistory(limit = 30): Promise<HistoryMessage[]> {
-  return apiFetch<HistoryMessage[]>(`/agent/history?limit=${limit}`);
+export async function getHistory(limit = 30): Promise<HistoryMessage[]> {
+  const rows = await chatMessagesRepo.getRecentMessages(limit);
+  return rows.map((m) => ({ role: m.role, content: m.content, created_at: m.created_at }));
 }

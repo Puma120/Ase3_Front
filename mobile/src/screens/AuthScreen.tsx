@@ -6,17 +6,17 @@ import { Button } from "../components/Button";
 import { Mascot } from "../components/Mascot";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { TextField } from "../components/TextField";
-import { ApiError } from "../services/apiClient";
-import { loginWithPassword, registerWithPassword } from "../services/authApi";
+import { settingsRepo } from "../local/db";
+import { applyImport, parseImportFile, previewImport } from "../local/import";
+import { refreshProactive } from "../native/push";
 import { setToken } from "../services/authStore";
-import { startGoogleLogin } from "../services/googleAuth";
 import { setLoggedIn } from "../services/session";
 import { radius, spacing } from "../theme/tokens";
 import { useStyles } from "../theme/useTheme";
 
-// Google es la via principal (deja ademas Calendar/Tasks/Gmail conectados). El
-// acceso con correo y contrasena es alterno, para quien no puede usar Google;
-// esas cuentas no tienen Google conectado hasta que lo hagan desde Ajustes.
+// First-run screen of the local app: no accounts. The user either imports the
+// ase3-local-import file they were given or just types a name and starts.
+// "Logged in" is a local marker (a stored flag), not a credential.
 export function AuthScreen() {
   const styles = useStyles((c, t) => ({
     mark: {
@@ -46,68 +46,53 @@ export function AuthScreen() {
   }));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
 
-  async function handlePasswordSubmit() {
+  function enter() {
+    setToken("local");
+    setLoggedIn(true);
+  }
+
+  async function handleStart() {
     setError("");
-    setNotice("");
-    if (
-      !email.trim() ||
-      !password ||
-      (mode === "register" && !fullName.trim())
-    ) {
-      setError("Completa todos los campos.");
+    if (!fullName.trim()) {
+      setError("Escribe tu nombre para continuar.");
       return;
     }
-    if (mode === "register" && password.length < 8) {
-      setError("La contraseña debe tener al menos 8 caracteres.");
-      return;
-    }
-    setPasswordLoading(true);
     try {
-      if (mode === "register") {
-        await registerWithPassword(email.trim(), password, fullName.trim());
-        setNotice(
-          `Te enviamos un correo a ${email.trim()}. Ábrelo para confirmar tu cuenta y luego inicia sesión. Si no lo ves, revisa la carpeta de spam.`,
-        );
-        setPassword("");
-        setMode("login");
-        return;
-      }
-      const token = await loginWithPassword(email.trim(), password);
-      setToken(token);
-      setLoggedIn(true);
-    } catch (e) {
-      setError(
-        e instanceof ApiError && e.status !== 422
-          ? e.message
-          : "No se pudo continuar. Revisa tus datos e inténtalo de nuevo.",
-      );
-    } finally {
-      setPasswordLoading(false);
+      await settingsRepo.setUserIdentity({ full_name: fullName.trim() });
+      enter();
+    } catch {
+      setError("No se pudo guardar tu perfil. Inténtalo otra vez.");
     }
   }
 
-  async function handleGoogleLogin() {
+  async function handleImport() {
     setError("");
-    setGoogleLoading(true);
+    setNotice("");
+    setImporting(true);
     try {
-      const token = await startGoogleLogin();
-      // En web la pagina navega fuera antes de llegar aqui; en nativo vuelve
-      // con el token ya extraido (o null si el usuario cancelo).
-      if (token) {
-        setToken(token);
-        setLoggedIn(true);
-      }
+      const DocumentPicker = await import("expo-document-picker");
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "text/plain", "*/*"],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const { File } = await import("expo-file-system");
+      const text = await new File(picked.assets[0].uri).text();
+      const doc = parseImportFile(text);
+      const result = await applyImport(doc);
+      void refreshProactive();
+      const p = previewImport(doc);
+      setNotice(
+        `Datos importados: ${p.factsActive} datos de perfil, ${p.tasksActive} tareas y ${result.scheduledReminders.length} recordatorios.`,
+      );
+      enter();
     } catch {
-      setError("No se pudo iniciar sesión con Google. Inténtalo otra vez.");
+      setError("No se pudo importar el archivo. Revisa que sea el que te enviaron.");
     } finally {
-      setGoogleLoading(false);
+      setImporting(false);
     }
   }
 
@@ -133,7 +118,7 @@ export function AuthScreen() {
           </Text>
           <View style={styles.rule} />
           <Text style={styles.subtitle}>
-            Entra con tu cuenta de Google o con tu correo.
+            Tus datos viven solo en este teléfono. Importa tu archivo o empieza desde cero.
           </Text>
 
           <ScreenContainer.Spacer size="lg" />
@@ -156,77 +141,25 @@ export function AuthScreen() {
           )}
 
           <Button
-            label="Continuar con Google"
-            loadingLabel="Abriendo Google…"
-            onPress={handleGoogleLogin}
-            loading={googleLoading}
+            label="Importar mis datos"
+            loadingLabel="Importando…"
+            onPress={handleImport}
+            loading={importing}
           />
 
           <ScreenContainer.Spacer size="lg" />
-          <Text style={styles.subtitle}>
-            {mode === "login"
-              ? "O entra con tu correo"
-              : "O crea una cuenta con tu correo"}
-          </Text>
-          <ScreenContainer.Spacer size="sm" />
-
-          {mode === "register" && (
-            <>
-              <TextField
-                label="Nombre"
-                value={fullName}
-                onChangeText={setFullName}
-                autoComplete="name"
-                textContentType="name"
-              />
-              <ScreenContainer.Spacer size="sm" />
-            </>
-          )}
-          <TextField
-            label="Correo"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
-            textContentType="emailAddress"
-          />
+          <Text style={styles.subtitle}>O empieza desde cero</Text>
           <ScreenContainer.Spacer size="sm" />
           <TextField
-            label="Contraseña"
-            hint={mode === "register" ? "Mínimo 8 caracteres" : undefined}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete={
-              mode === "login" ? "current-password" : "new-password"
-            }
-            textContentType={mode === "login" ? "password" : "newPassword"}
-            onSubmitEditing={handlePasswordSubmit}
+            label="Nombre"
+            value={fullName}
+            onChangeText={setFullName}
+            autoComplete="name"
+            textContentType="name"
+            onSubmitEditing={handleStart}
           />
           <ScreenContainer.Spacer size="md" />
-          <Button
-            label={mode === "login" ? "Entrar" : "Crear cuenta"}
-            loadingLabel="Un momento…"
-            variant="secondary"
-            onPress={handlePasswordSubmit}
-            loading={passwordLoading}
-          />
-          <ScreenContainer.Spacer size="sm" />
-          <Button
-            label={
-              mode === "login"
-                ? "No tengo cuenta: crear una"
-                : "Ya tengo cuenta: entrar"
-            }
-            variant="secondary"
-            onPress={() => {
-              setError("");
-              setMode(mode === "login" ? "register" : "login");
-            }}
-          />
+          <Button label="Empezar" variant="secondary" onPress={handleStart} />
         </ScreenContainer>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -1,34 +1,19 @@
-// Llamadas a back/auth_service via el gateway (/auth/users/me/settings).
-// Contrato espejado de back/auth_service/app/schemas/user_settings.py.
+// Local settings (SQLite user_settings). Same contract as the former /auth/users/me/settings.
 
-import { apiFetch } from "./apiClient";
+import { settingsRepo } from "../local/db";
+import type { UserSettings } from "../local/db";
+import { isGoogleConnected } from "../local/google";
 
-export interface UserSettings {
-  timezone: string;
-  work_start_hour: number;
-  work_end_hour: number;
-  proactive_suggestions_enabled: boolean;
-  focus_mode_enabled: boolean;
-  /** Horas de silencio: los avisos se guardan en Inicio pero no llegan al telefono. */
-  quiet_hours_enabled: boolean;
-  quiet_start_hour: number;
-  quiet_end_hour: number;
-}
+export type { UserSettings };
 
-export async function getSettings(): Promise<UserSettings> {
-  return apiFetch<UserSettings>("/auth/users/me/settings");
+export function getSettings(): Promise<UserSettings> {
+  return settingsRepo.getSettings();
 }
 
 export async function getGoogleStatus(): Promise<boolean> {
-  const { connected } = await apiFetch<{ connected: boolean }>("/auth/users/me/google-status");
-  return connected;
+  return isGoogleConnected();
 }
 
-export async function updateSettings(
-  patch: Partial<UserSettings>,
-): Promise<UserSettings> {
-  return apiFetch<UserSettings>("/auth/users/me/settings", {
-    method: "PATCH",
-    body: JSON.stringify(patch),
-  });
+export function updateSettings(patch: Partial<UserSettings>): Promise<UserSettings> {
+  return settingsRepo.updateSettings(patch);
 }

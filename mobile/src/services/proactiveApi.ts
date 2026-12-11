@@ -1,7 +1,6 @@
-// Cliente de back/proactive_service via el gateway (/proactive/*). Contratos
-// espejados de back/proactive_service/app/schemas/proactive.py.
+// Local proactivity data (SQLite). Push registration is gone: notifications are local.
 
-import { apiFetch } from "./apiClient";
+import { agentStateRepo, notificationsRepo } from "../local/db";
 
 export interface AppNotification {
   id: string;
@@ -12,31 +11,24 @@ export interface AppNotification {
   created_at: string;
 }
 
-export const heartbeat = () => apiFetch<void>("/proactive/heartbeat", { method: "POST" });
+export const heartbeat = () => agentStateRepo.touchUserState();
 
 export const putLocation = (lat: number, lng: number, accuracy?: number | null) =>
-  apiFetch<void>("/proactive/location", {
-    method: "PUT",
-    body: JSON.stringify({ lat, lng, accuracy: accuracy ?? null }),
-  });
+  agentStateRepo.updateLocation(lat, lng, accuracy ?? null);
 
-// `sound`: el aviso llega por el canal con sonido o por el silencioso.
-// `bubble`: llega como burbuja de chat (solo-datos, la app arma la burbuja).
-export const registerDevice = (
-  token: string,
-  platform: "android" | "ios" | "web",
-  sound = false,
-  bubble = false,
-) =>
-  apiFetch<void>("/proactive/devices", {
-    method: "POST",
-    body: JSON.stringify({ token, platform, sound, bubble }),
-  });
+// FCM tokens no longer exist; kept as no-ops so existing callers keep working.
+export const registerDevice = async (
+  _token: string,
+  _platform: "android" | "ios" | "web",
+  _sound = false,
+  _bubble = false,
+): Promise<void> => {};
 
-export const unregisterDevice = (token: string) =>
-  apiFetch<void>("/proactive/devices", { method: "DELETE", body: JSON.stringify({ token }) });
+export const unregisterDevice = async (_token: string): Promise<void> => {};
 
-export const listNotifications = () => apiFetch<AppNotification[]>("/proactive/notifications?limit=15");
+export const listNotifications = (): Promise<AppNotification[]> =>
+  notificationsRepo.listNotifications({ limit: 15 });
 
-export const markAllRead = () =>
-  apiFetch<void>("/proactive/notifications/read", { method: "POST", body: JSON.stringify({}) });
+export const markAllRead = async (): Promise<void> => {
+  await notificationsRepo.markNotificationsRead();
+};

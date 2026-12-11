@@ -12,12 +12,16 @@ import {
 } from "react-native";
 
 import { headingLevel } from "../components/a11y";
+import { AgentSteps } from "../components/AgentSteps";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
+import { ModelSetupCard } from "../components/ModelSetupCard";
 import { plainText, RichText } from "../components/RichText";
+import { warmUpAgent } from "../local/agent/agent";
+import { isChatModelReady } from "../local/llm/modelSetup";
 import { runDeviceCommands } from "../native/deviceCommands";
-import { ApiError } from "../services/apiClient";
-import { getHistory, sendMessage } from "../services/chatApi";
+import { getHistory, ModelNotReadyError, sendMessage } from "../services/chatApi";
+import type { AgentChoice, AgentStep } from "../services/chatApi";
 import { listNotifications, markAllRead } from "../services/proactiveApi";
 import { getItem, removeItem, setItem } from "../services/localStore";
 import { contentMaxWidth, minTouchTarget, radius, spacing } from "../theme/tokens";
@@ -30,6 +34,8 @@ interface ChatMessage {
   text: string;
   /** El mensaje no llego al asistente: se conserva y se puede reintentar. */
   failed?: boolean;
+  /** Respuestas para tocar cuando el asistente hizo una pregunta (solo en el ultimo mensaje). */
+  choices?: AgentChoice[];
 }
 
 /** Mensaje que otra pantalla (atajos de Inicio) pide enviar ya. */
@@ -182,6 +188,9 @@ export function ChatScreen({
   const [sending, setSending] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [onboardingDone, setOnboardingDone] = useState(false);
+  const [needsModel, setNeedsModel] = useState(false);
+  const [partial, setPartial] = useState("");
+  const [steps, setSteps] = useState<AgentStep[]>([]);
   const sendingRef = useRef(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const lastNonce = useRef<number | null>(null);
@@ -255,22 +264,32 @@ export function ChatScreen({
     setAnnouncement("");
 
     try {
-      const reply = await sendMessage(text, !!onboarding);
+      const reply = await sendMessage(text, !!onboarding, setPartial, setSteps);
       if (reply.onboarding_done) setOnboardingDone(true);
       const notes = await runDeviceCommands(reply.device_commands);
       const full = notes.length ? `${reply.response}\n\n${notes.join("\n")}` : reply.response;
-      setMessages((prev) => [...prev, { id: String(nextId++), role: "assistant", text: full }]);
+      setMessages((prev) => [
+        ...prev,
+        { id: String(nextId++), role: "assistant", text: full, ...(reply.choices?.length ? { choices: reply.choices } : {}) },
+      ]);
       announce(`El asistente respondió: ${plainText(full)}`);
     } catch (err) {
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, failed: true } : m)));
+      if (err instanceof ModelNotReadyError) {
+        setNeedsModel(true);
+        announce("Falta descargar el asistente.");
+        return;
+      }
       announce(
-        err instanceof ApiError
+        err instanceof Error
           ? "El asistente no pudo responder. Toca Reintentar."
           : "No se envió el mensaje. Revisa tu conexión y toca Reintentar.",
       );
     } finally {
       sendingRef.current = false;
       setSending(false);
+      setPartial("");
+      setSteps([]);
     }
   }
 
@@ -278,6 +297,11 @@ export function ChatScreen({
     setAnnouncement(text);
     if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(text);
   }
+
+  // Precalienta el modelo (si ya esta descargado) para que la primera respuesta no tarde.
+  useEffect(() => {
+    if (active && isChatModelReady()) void warmUpAgent();
+  }, [active]);
 
   // Atajos de Inicio: se envian en cuanto llegan, sin tocar el borrador.
   useEffect(() => {
@@ -291,17 +315,28 @@ export function ChatScreen({
   const hasUserMessages = messages.some((m) => m.role === "user");
   const data = onboarding ? [ONBOARDING_WELCOME, ...messages] : showWelcome ? [WELCOME, ...messages] : messages;
   const canSend = !!draft.trim() && !sending;
+  const lastMessageId = messages.length ? messages[messages.length - 1].id : "";
 
   function footer() {
     if (!historyLoaded) return <Text style={styles.mutedText}>Cargando tu conversación…</Text>;
+    if (sending && steps.length > 0) return <AgentSteps steps={steps} partial={partial} />;
     if (sending)
       return (
         <View style={styles.bubbleRow}>
           <View style={[styles.bubble, styles.bubbleAssistant, styles.thinking]}>
             <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.mutedText}>Pensando…</Text>
+            <Text style={styles.mutedText}>{partial ? plainText(partial) : "Pensando…"}</Text>
           </View>
         </View>
+      );
+    if (needsModel)
+      return (
+        <ModelSetupCard
+          onReady={() => {
+            setNeedsModel(false);
+            if (failed) void send(failed.text, false);
+          }}
+        />
       );
     if (failed)
       return (
@@ -367,7 +402,9 @@ export function ChatScreen({
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: !reducedMotion })}
           renderItem={({ item }) => {
             const isUser = item.role === "user";
+            const showChoices = !!item.choices?.length && item.id === lastMessageId && !sending;
             return (
+              <View>
               <View style={[styles.bubbleRow, isUser && styles.bubbleRowUser]}>
                 <View
                   style={[
@@ -384,6 +421,21 @@ export function ChatScreen({
                     <RichText text={item.text} style={styles.bubbleText} />
                   )}
                 </View>
+              </View>
+              {showChoices && (
+                <View style={styles.chips}>
+                  {item.choices!.map((c) => (
+                    <Pressable
+                      key={c.label}
+                      accessibilityRole="button"
+                      onPress={() => send(c.send ?? c.label, false)}
+                      style={({ pressed }) => [styles.chip, pressed && { opacity: 0.8 }]}
+                    >
+                      <Text style={styles.chipText}>{c.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
               </View>
             );
           }}

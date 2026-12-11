@@ -1,5 +1,6 @@
-// Push nativo (Android): registra el token FCM del dispositivo en
-// back/proactive_service y muestra los avisos tambien con la app abierta.
+// Avisos nativos (Android): notificaciones locales programadas con expo-notifications.
+// Sin FCM ni servidor: el motor on-device (src/local/proactive) decide que avisar y este
+// archivo solo aporta el Notifier que habla con el sistema operativo.
 //
 // Decision 1 del documento de diseno TDAH: nada interrumpe sin permiso. El
 // permiso se pide solo cuando el usuario lo acepta: en Ajustes (enablePush) o
@@ -10,9 +11,11 @@ import * as IntentLauncher from "expo-intent-launcher";
 import { Alert, Linking, Platform } from "react-native";
 
 import { getJSON, setJSON } from "../services/localStore";
-import { registerDevice, unregisterDevice } from "../services/proactiveApi";
+import { evaluateNow, setNotifier, setSoundPreference, syncScheduledNotifications } from "../local/proactive/engine";
+import type { Notifier } from "../local/proactive/engine";
+import { registerBackgroundTick, unregisterBackgroundTick } from "./backgroundTick";
 
-// back/proactive_service elige el canal segun el `sound` del dispositivo.
+// El canal se elige segun la preferencia de sonido.
 export const CHANNEL_SILENT = "avisos_silencio";
 export const CHANNEL_SOUND = "avisos_sonido";
 const LEGACY_CHANNEL = "proactive";
@@ -68,13 +71,6 @@ function Notifications(): NotificationsModule {
   return loaded;
 }
 
-let currentToken: string | null = null;
-let tokenSubscription: { remove: () => void } | null = null;
-
-const bubbleOn = () => isBubbleSupported() && getPushPrefs().bubble;
-
-const platform = () => (Platform.OS === "ios" ? "ios" : "android") as "ios" | "android";
-
 async function ensureChannels(): Promise<void> {
   if (Platform.OS !== "android") return;
   await Notifications().setNotificationChannelAsync(CHANNEL_SILENT, {
@@ -93,21 +89,74 @@ async function ensureChannels(): Promise<void> {
   await Notifications().deleteNotificationChannelAsync(LEGACY_CHANNEL).catch(() => {});
 }
 
-async function register(sound: boolean): Promise<void> {
-  const { data } = await Notifications().getDevicePushTokenAsync();
-  currentToken = String(data);
-  await registerDevice(currentToken, platform(), sound, bubbleOn());
+const channelFor = (sound: boolean) => (sound ? CHANNEL_SOUND : CHANNEL_SILENT);
 
-  // FCM puede rotar el token: se vuelve a registrar el nuevo.
-  tokenSubscription?.remove();
-  tokenSubscription = Notifications().addPushTokenListener((next) => {
-    currentToken = String(next.data);
-    registerDevice(currentToken, platform(), getPushPrefs().sound, bubbleOn()).catch(() => {});
-  });
+function createNotifier(): Notifier {
+  return {
+    async show(n) {
+      await Notifications().scheduleNotificationAsync({
+        identifier: n.id,
+        content: { title: n.title, body: n.body, data: n.data, sound: n.sound },
+        trigger: { channelId: channelFor(n.sound) },
+      });
+    },
+    async schedule(n) {
+      const N = Notifications();
+      return N.scheduleNotificationAsync({
+        identifier: n.id,
+        content: { title: n.title, body: n.body, data: n.data, sound: n.sound },
+        trigger: {
+          type: N.SchedulableTriggerInputTypes.DATE,
+          date: n.fireAt,
+          channelId: channelFor(n.sound),
+        },
+      });
+    },
+    async cancelAll() {
+      await Notifications().cancelAllScheduledNotificationsAsync();
+    },
+  };
+}
+
+let active = false;
+
+/** Registra el Notifier, reprograma lo pendiente y evalua las reglas ahora. */
+async function activate(): Promise<void> {
+  await ensureChannels();
+  setNotifier(createNotifier());
+  setSoundPreference(() => getPushPrefs().sound);
+  active = true;
+  await syncScheduledNotifications();
+  await evaluateNow();
+  await registerBackgroundTick();
+}
+
+/** Prepara el notifier dentro del JS sin interfaz que lanza el tick periodico. Devuelve false si
+ * los avisos estan apagados o sin permiso. */
+export async function activateForBackground(): Promise<boolean> {
+  if (!isPushSupported() || !getPushPrefs().enabled) return false;
+  const { status } = await Notifications().getPermissionsAsync();
+  if (status !== "granted") return false;
+  await ensureChannels();
+  setNotifier(createNotifier());
+  setSoundPreference(() => getPushPrefs().sound);
+  active = true;
+  return true;
+}
+
+/** Sync + evaluacion tras crear o modificar datos. Nunca lanza. */
+export async function refreshProactive(): Promise<void> {
+  if (!active || !isPushSupported() || !getPushPrefs().enabled) return;
+  try {
+    await syncScheduledNotifications();
+    await evaluateNow();
+  } catch {
+    // Los avisos son best-effort: un fallo aqui no debe romper la accion del usuario.
+  }
 }
 
 /** Al abrir la app: retoma los avisos solo si el usuario ya los activo y el
- * permiso sigue concedido. Nunca muestra el dialogo de permiso. */
+ * permiso sigue concedido (reprograma y evalua). Nunca muestra el dialogo de permiso. */
 export async function resumePush(): Promise<void> {
   if (!isPushSupported()) return;
   const stored = getJSON<Partial<PushPrefs> | null>(PREFS_KEY, null);
@@ -117,8 +166,7 @@ export async function resumePush(): Promise<void> {
   const prefs = stored ? getPushPrefs() : { ...DEFAULT_PREFS, enabled: status === "granted" };
   if (!stored) savePushPrefs(prefs);
   if (!prefs.enabled || status !== "granted") return;
-  await ensureChannels();
-  await register(prefs.sound);
+  await activate();
 }
 
 /** Desde el interruptor de Ajustes: aqui si se pide el permiso. Devuelve
@@ -133,7 +181,7 @@ export async function enablePush(sound: boolean): Promise<boolean> {
     return false;
   }
   savePushPrefs({ ...getPushPrefs(), enabled: true, sound });
-  await register(sound);
+  await activate();
   return true;
 }
 
@@ -145,13 +193,12 @@ export async function disablePush(): Promise<void> {
 export async function setPushSound(sound: boolean): Promise<void> {
   const prefs = getPushPrefs();
   savePushPrefs({ ...prefs, sound });
-  if (prefs.enabled && currentToken) await registerDevice(currentToken, platform(), sound, bubbleOn());
+  // El canal y el sonido van en cada notificacion programada: se reprograman.
+  if (prefs.enabled && active) await refreshProactive();
 }
 
 export async function setPushBubble(bubble: boolean): Promise<void> {
-  const prefs = getPushPrefs();
-  savePushPrefs({ ...prefs, bubble });
-  if (prefs.enabled && currentToken) await registerDevice(currentToken, platform(), prefs.sound, isBubbleSupported() && bubble);
+  savePushPrefs({ ...getPushPrefs(), bubble });
 }
 
 // Android decide por app si deja abrir burbujas (Ajustes > Notificaciones >
@@ -223,11 +270,12 @@ export async function offerBatteryOnce(): Promise<void> {
   if (open) await openBatterySettings();
 }
 
-// Se llama antes de borrar el JWT (el DELETE necesita sesion). No cambia la
-// preferencia: al volver a entrar, resumePush registra el dispositivo otra vez.
+// Cancela las notificaciones programadas y desconecta el motor (cierre de sesion o aviso
+// desactivado). No cambia la preferencia: al volver a entrar, resumePush reprograma todo.
 export async function teardownPush(): Promise<void> {
-  tokenSubscription?.remove();
-  tokenSubscription = null;
-  if (currentToken) await unregisterDevice(currentToken).catch(() => {});
-  currentToken = null;
+  active = false;
+  setNotifier(null);
+  if (!isPushSupported()) return;
+  await unregisterBackgroundTick();
+  await Notifications().cancelAllScheduledNotificationsAsync().catch(() => {});
 }

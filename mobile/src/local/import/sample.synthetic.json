@@ -1,0 +1,124 @@
+{
+  "format": "ase3-local-import",
+  "version": 1,
+  "user": {
+    "email": "synthetic.user@example.invalid",
+    "full_name": "Synthetic Test User",
+    "created_at": "2026-01-15T10:00:00.000Z"
+  },
+  "settings": {
+    "timezone": "America/Mexico_City",
+    "work_start_hour": 9,
+    "work_end_hour": 18,
+    "quiet_start_hour": 22,
+    "quiet_end_hour": 8,
+    "focus_mode_enabled": true,
+    "quiet_hours_enabled": false,
+    "proactive_suggestions_enabled": true
+  },
+  "profile": {
+    "onboarding": "done",
+    "facts": {
+      "study_block": {
+        "text": "Prefers focused study blocks in the morning",
+        "until": null,
+        "updated_at": {
+          "$date": "2026-05-01T12:00:00.000Z"
+        }
+      },
+      "temporary_course": {
+        "text": "Evening workshop on Tuesdays",
+        "until": "2026-06-30",
+        "updated_at": {
+          "$date": "2026-05-01T12:05:00.000Z"
+        }
+      }
+    },
+    "schedule": {
+      "timezone": "America/Mexico_City",
+      "wake_weekday": "07:30",
+      "sleep_weekday": "23:00",
+      "wake_weekend": "09:30",
+      "sleep_weekend": "23:30"
+    },
+    "calendar_sync": "skipped"
+  },
+  "scheduled_tasks": [
+    {
+      "task_id": "synth_task_1",
+      "event_id": "synth_evt_1",
+      "title": "Completed focus session",
+      "start": {
+        "$date": "2026-05-10T15:00:00.000Z"
+      },
+      "end": {
+        "$date": "2026-05-10T15:30:00.000Z"
+      },
+      "focus": true,
+      "status": "done",
+      "created_at": {
+        "$date": "2026-05-10T14:50:00.000Z"
+      }
+    },
+    {
+      "task_id": "synth_task_2",
+      "event_id": "synth_evt_2",
+      "title": "Active reading block",
+      "start": {
+        "$date": "2099-01-10T16:00:00.000Z"
+      },
+      "end": {
+        "$date": "2099-01-10T16:45:00.000Z"
+      },
+      "focus": false,
+      "status": "active",
+      "created_at": {
+        "$date": "2026-11-01T10:00:00.000Z"
+      }
+    }
+  ],
+  "reminders": [
+    {
+      "title": "Past sent reminder",
+      "message": "Already delivered",
+      "fire_at": {
+        "$date": "2026-05-01T14:00:00.000Z"
+      },
+      "status": "sent",
+      "created_at": {
+        "$date": "2026-05-01T13:00:00.000Z"
+      }
+    },
+    {
+      "title": "Overdue pending reminder",
+      "message": "Should be omitted because fire_at is in the past",
+      "fire_at": {
+        "$date": "2026-05-02T14:00:00.000Z"
+      },
+      "status": "pending",
+      "created_at": {
+        "$date": "2026-05-02T13:00:00.000Z"
+      }
+    },
+    {
+      "title": "Upcoming reminder",
+      "message": "Should be imported and returned for local scheduling",
+      "fire_at": {
+        "$date": "2099-02-01T15:00:00.000Z"
+      },
+      "status": "pending",
+      "created_at": {
+        "$date": "2026-11-01T10:00:00.000Z"
+      }
+    }
+  ],
+  "chat_summary": {
+    "summary": "- Synthetic user prefers morning focus blocks and 10-minute advance reminders.",
+    "summarized_until": {
+      "$date": "2026-11-01T12:00:00.000Z"
+    },
+    "updated_at": {
+      "$date": "2026-11-01T12:05:00.000Z"
+    }
+  }
+}

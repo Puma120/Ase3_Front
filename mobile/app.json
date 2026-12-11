@@ -2,8 +2,11 @@
   "expo": {
     "name": "Oportuno",
     "slug": "ase3-agente-tdah",
-    "version": "0.1.1",
-    "scheme": "ase3agentetdah",
+    "version": "0.2.0",
+    "scheme": [
+      "ase3agentetdah",
+      "com.ase3.agentetdah"
+    ],
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "android": {
@@ -21,14 +24,19 @@
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_LOCATION"
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.WAKE_LOCK"
       ],
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/monochrome-icon.png",
         "backgroundColor": "#2a2233"
-      }
+      },
+      "allowBackup": false
     },
     "ios": {
       "bundleIdentifier": "com.ase3.agentetdah"
@@ -51,7 +59,8 @@
         }
       ],
       "expo-font",
-      "./plugins/withBubbles"
+      "./plugins/withBubbles",
+      "expo-background-task"
     ],
     "extra": {
       "eas": {

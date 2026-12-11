@@ -12,3 +12,9 @@ pwa/dist/
 # Nativo generado por expo prebuild (EAS lo regenera en cada build)
 mobile/android/
 mobile/ios/
+
+# Contains the Maps API key (kept out of git on purpose)
+mobile/eas.json
+
+# Generated from .env by scripts/embedEnv.mjs (contains keys)
+mobile/src/config/embeddedEnv.ts

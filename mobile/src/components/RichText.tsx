@@ -69,7 +69,7 @@ export function RichText({ text, style }: { text: string; style: StyleProp<TextS
         ) : b.t === "li" ? (
           <View key={i} style={{ flexDirection: "row", gap: spacing.sm, paddingLeft: spacing.xs }}>
             <Text style={style}>{b.marker}</Text>
-            <Text style={[style, { flex: 1 }]} selectable>
+            <Text style={[style, { flexShrink: 1 }]} selectable>
               {inline(b.text)}
             </Text>
           </View>

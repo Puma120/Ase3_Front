@@ -1,0 +1,14 @@
+node_modules/
+.env
+*/.env
+
+# Expo
+front/mobile/.expo/
+mobile/.expo/
+
+# Vite build output
+pwa/dist/
+
+# Nativo generado por expo prebuild (EAS lo regenera en cada build)
+mobile/android/
+mobile/ios/

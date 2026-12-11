@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError } from "./apiClient";
-
 export interface Resource<T> {
   data: T | null;
   loading: boolean;
-  /** 428 = el usuario aun no conecto su cuenta de Google (tools_service). */
+  /** Reservado para recursos que requieran conexion con Google. */
   needsGoogle: boolean;
   error: string;
   reload: () => void;
@@ -16,8 +14,8 @@ export interface Resource<T> {
 
 // Texto claro para el usuario; el detalle tecnico solo va a la consola.
 export function friendlyError(err: unknown): string {
-  if (err instanceof ApiError) {
-    console.warn(`API ${err.status}: ${err.message}`);
+  if (err instanceof Error) {
+    console.warn(err.message);
     return "No pudimos cargar esto. Toca Reintentar.";
   }
   return "No hay conexión con el servidor. Revisa tu internet y toca Reintentar.";
@@ -50,8 +48,7 @@ export function useResource<T>(fetcher: () => Promise<T>): Resource<T> {
         // En un refresh silencioso se conservan los datos que ya se veian.
         if (silent) return;
         setDataState(null);
-        if (err instanceof ApiError && err.status === 428) setNeedsGoogle(true);
-        else setError(friendlyError(err));
+        setError(friendlyError(err));
       })
       .finally(() => setLoading(false));
   }, []);

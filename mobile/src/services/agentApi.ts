@@ -1,21 +1,14 @@
-// Parametros del agente por usuario (back/agent_service /agent/params).
-// Contrato espejado de back/agent_service/app/memory/params.py.
+// Per-user agent parameters (SQLite agent_params).
 
-import { apiFetch } from "./apiClient";
+import { agentStateRepo } from "../local/db";
+import type { AgentParams } from "../local/db";
 
-export interface AgentParams {
-  short_term_memory_window: number;
-  rag_top_k: number;
-  llm_temperature: number;
-}
+export type { AgentParams };
 
 export function getAgentParams(): Promise<AgentParams> {
-  return apiFetch<AgentParams>("/agent/params");
+  return agentStateRepo.getAgentParams();
 }
 
 export function updateAgentParams(patch: Partial<AgentParams>): Promise<AgentParams> {
-  return apiFetch<AgentParams>("/agent/params", {
-    method: "PATCH",
-    body: JSON.stringify(patch),
-  });
+  return agentStateRepo.updateAgentParams(patch);
 }

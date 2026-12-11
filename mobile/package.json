@@ -6,12 +6,20 @@
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
-    "ios": "expo start --ios"
+    "ios": "expo start --ios",
+    "embed:env": "node scripts/embedEnv.mjs",
+    "test:local": "node src/local/tools/verifyTools.mjs && node src/local/tools/verifyNormalize.mjs && node --import ./src/local/tools/test/register.mjs src/local/llm/verifyHash.mjs && node --import ./src/local/tools/test/register.mjs src/local/llm/verifyBench.mjs && node --import ./src/local/tools/test/register.mjs src/local/llm/verifyCloud.mjs && node --import ./src/local/tools/test/register.mjs src/local/agent/test/verifyAgentPure.mjs && node --import ./src/local/tools/test/register.mjs src/local/tools/test/verifyExecutor.mjs && node --import ./src/local/tools/test/register.mjs src/local/agent/test/verifyAgent.mjs && node src/local/proactive/test/verifyRules.mjs && node --import ./src/local/tools/test/register.mjs src/local/proactive/test/verifyEngine.mjs && node src/local/google/test/verifyGoogle.mjs && node --import ./src/local/tools/test/register.mjs src/local/diag/test/verifyDiag.mjs && node --import ./src/local/tools/test/register.mjs src/local/diag/test/verifyLangsmith.mjs && node src/local/import/verifyImport.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/atkinson-hyperlegible-mono": "^0.4.1",
     "@expo-google-fonts/atkinson-hyperlegible-next": "^0.4.1",
+    "@op-engineering/op-sqlite": "^19.0.6",
     "expo": "^57.0.25",
+    "expo-background-task": "~57.0.24",
+    "expo-crypto": "~57.0.4",
+    "expo-dev-client": "~57.0.22",
+    "expo-document-picker": "~57.0.3",
+    "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.4",
     "expo-intent-launcher": "~57.0.1",
     "expo-location": "~57.0.20",
@@ -20,7 +28,7 @@
     "expo-task-manager": "~57.0.21",
     "expo-updates": "~57.0.25",
     "expo-web-browser": "^57.0.3",
-    "firebase": "^13.1.0",
+    "llama.rn": "^0.13.0-rc.12",
     "react": "19.3.0",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
@@ -30,5 +38,9 @@
     "@babel/core": "^7.25.0",
     "@types/react": "^19.3.0",
     "typescript": "^5.6.0"
+  },
+  "op-sqlite": {
+    "fts5": true,
+    "sqliteVec": true
   }
 }
